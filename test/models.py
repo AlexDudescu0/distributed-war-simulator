@@ -53,3 +53,12 @@ class FightHistory(models.Model):
 
     def __str__(self):
         return f"Step {self.step_number}: {self.attacker.name} hits {self.defender.name} for {self.damage_dealt} damage"
+
+class Person(models.Model):
+    id = models.IntegerField(primary_key=True)
+    name = models.CharField(max_length=100)
+    age = models.IntegerField()
+    key = models.CharField(max_length=100, null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.name} (Age {self.age})"

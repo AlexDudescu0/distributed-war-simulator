@@ -63,3 +63,22 @@ class Person(models.Model):
 
     def __str__(self):
         return f"{self.name} (Age {self.age})"
+
+class Battle(models.Model):
+    fight_id = models.IntegerField(unique=True)
+    blue_soldier = models.ForeignKey(Person, related_name='blue_soldier_fighter_1', on_delete=models.CASCADE)
+    red_soldier = models.ForeignKey(Person, related_name='red_soldier_fighter_2', on_delete=models.CASCADE)
+    winner = models.ForeignKey(Person, related_name='won_battles', on_delete=models.SET_NULL, null=True, blank=True)
+
+class BattleEvent(models.Model):
+    battle = models.ForeignKey(Battle, related_name='battle_events', on_delete=models.CASCADE)
+    turn_index = models.IntegerField()
+    attacker = models.ForeignKey(Person, related_name='attacker_events', on_delete=models.CASCADE)
+    defender = models.ForeignKey(Person, related_name='defender_events', on_delete=models.CASCADE)
+    damage = models.IntegerField()
+
+    class Meta:
+        ordering = ['turn_index']
+        constraints = [
+            models.UniqueConstraint(fields=['battle', 'turn_index'], name='unique_battle_turn')
+        ]

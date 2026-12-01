@@ -1,7 +1,9 @@
 import logging
 import requests
 from celery import shared_task
-from .models import Person
+from django.db import transaction
+
+from .models import Person, Battle, BattleEvent
 
 
 @shared_task
@@ -81,3 +83,76 @@ def draft_batch(records):
 
     Person.objects.bulk_update(people, ["rank", "key"])
     return len(people)
+
+@shared_task(
+    autoretry_for=(requests.exceptions.RequestException,),
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_kwargs={"max_retries": 5}
+)
+def fetch_fight_batch(base_url, batch_id=0):
+    url = f"{base_url}/fight/{batch_id}"
+    response = requests.get(url, timeout=20)
+    response.raise_for_status()
+    payload = response.json()
+
+    records = payload.get("data", [])
+    if records:
+        for fight in records:
+            simulate_fight.delay(fight)
+
+    next_batch_id = payload.get("next_batch")
+    if next_batch_id is not None and next_batch_id != "" and next_batch_id != -1:
+        fetch_fight_batch.delay(base_url, next_batch_id)
+    else:
+        logger.info("Reached final fight batch at batch_id=%s. Payload keys: %s", batch_id, list(payload.keys()))
+
+@shared_task
+def simulate_fight(fight):
+    blue_health = 100
+    red_health = 100
+    winner_id = None
+
+    fight_steps = fight.get("steps", [])
+    for step in fight_steps:
+        if winner_id is None:
+            if step["defender"] == fight["blue_soldier_id"]:
+                blue_health -= step["damage"]
+                if blue_health <= 0:
+                    winner_id = fight["red_soldier_id"]
+            else:
+                red_health -= step["damage"]
+                if red_health <= 0:
+                    winner_id = fight["blue_soldier_id"]
+
+    if winner_id is None:
+        if blue_health > red_health:
+            winner_id = fight["blue_soldier_id"]
+        elif red_health > blue_health:
+            winner_id = fight["red_soldier_id"]
+
+    with transaction.atomic():
+        battle, _ = Battle.objects.update_or_create(
+            fight_id=fight["fight_id"],
+            defaults={
+                "blue_soldier_id": fight["blue_soldier_id"],
+                "red_soldier_id": fight["red_soldier_id"],
+                "winner_id": winner_id
+            }
+        )
+
+        battle_event_objects = [
+            BattleEvent(
+                battle=battle,
+                turn_index=turn_index,
+                attacker_id=step["attacker"],
+                defender_id=step["defender"],
+                damage=step["damage"]
+            )
+            for turn_index, step in enumerate(fight_steps)
+        ]
+
+        BattleEvent.objects.bulk_create(battle_event_objects, ignore_conflicts=True)
+
+    return winner_id
+

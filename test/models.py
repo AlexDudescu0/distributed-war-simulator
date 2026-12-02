@@ -66,9 +66,12 @@ class Person(models.Model):
 
 class Battle(models.Model):
     fight_id = models.IntegerField(unique=True)
-    blue_soldier = models.ForeignKey(Person, related_name='blue_soldier_fighter_1', on_delete=models.CASCADE)
-    red_soldier = models.ForeignKey(Person, related_name='red_soldier_fighter_2', on_delete=models.CASCADE)
+    blue_soldier = models.ForeignKey(Person, related_name='blue_soldier_battles', on_delete=models.CASCADE)
+    red_soldier = models.ForeignKey(Person, related_name='red_soldier_battles', on_delete=models.CASCADE)
     winner = models.ForeignKey(Person, related_name='won_battles', on_delete=models.SET_NULL, null=True, blank=True)
+    blue_soldier_health = models.IntegerField(default=100)
+    red_soldier_health = models.IntegerField(default=100)
+    is_simulated = models.BooleanField(default=False)
 
 class BattleEvent(models.Model):
     battle = models.ForeignKey(Battle, related_name='battle_events', on_delete=models.CASCADE)

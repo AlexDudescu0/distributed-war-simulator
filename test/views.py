@@ -1,6 +1,8 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from django.core.cache import cache
 from .forms import UnitForm
-from .models import Unit, Fight, FightHistory
+from .models import Unit, Fight, FightHistory, Battle
+from .tasks import simulate_fight_from_db
 import random
 
 def add_unit(request):
@@ -149,6 +151,42 @@ def fight_result_view(request, fight_id):
     fight = get_object_or_404(Fight, id=fight_id)
     steps = fight.history_steps.all()
     return render(request, 'fight_result.html', {'fight': fight, 'steps': steps})
+
+def simulate_view(request):
+    if request.method == 'POST' and request.POST.get("action") == "reset":
+        Battle.objects.all().update(
+            is_simulated=False,
+            winner=None,
+            blue_soldier_health=100,
+            red_soldier_health=100
+        )
+        cache.delete("simulate_dispatch_lock")
+        return redirect("simulate")
+
+    unsimulated_ids = Battle.objects.filter(is_simulated=False).values_list('id', flat=True)
+    if unsimulated_ids and cache.add("simulate_dispatch_lock", True, timeout=15):
+        for battle_id in unsimulated_ids:
+            simulate_fight_from_db.delay(battle_id)
+
+    battles = (
+        Battle.objects.select_related("blue_soldier", "red_soldier", "winner").order_by("fight_id")
+    )
+    total_count = battles.count()
+    simulated_count = sum(1 for b in battles if b.is_simulated)
+    is_running = total_count > simulated_count
+    if not is_running:
+        cache.delete("simulate_dispatch_lock")
+
+    return render(
+        request,
+        'simulate.html',
+        {
+            "battles": battles,
+            "total_count": total_count,
+            "simulated_count": simulated_count,
+            "is_running": is_running
+        }
+    )
 
 
 

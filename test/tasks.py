@@ -99,7 +99,7 @@ def fetch_fight_batch(base_url, batch_id=0):
     records = payload.get("data", [])
     if records:
         for fight in records:
-            simulate_fight.delay(fight)
+            simulate_fight_from_json.delay(fight)
 
     next_batch_id = payload.get("next_batch")
     if next_batch_id is not None and next_batch_id != "" and next_batch_id != -1:
@@ -108,7 +108,7 @@ def fetch_fight_batch(base_url, batch_id=0):
         logger.info("Reached final fight batch at batch_id=%s. Payload keys: %s", batch_id, list(payload.keys()))
 
 @shared_task
-def simulate_fight(fight):
+def simulate_fight_from_json(fight):
     blue_health = 100
     red_health = 100
     winner_id = None
@@ -155,4 +155,40 @@ def simulate_fight(fight):
         BattleEvent.objects.bulk_create(battle_event_objects, ignore_conflicts=True)
 
     return winner_id
+
+@shared_task
+def simulate_fight_from_db(battle_id):
+    battle = Battle.objects.get(pk=battle_id)
+    events = battle.battle_events.all().order_by("turn_index")
+    blue_health = 100
+    red_health = 100
+    winner_id = None
+
+    for event in events:
+        if winner_id is None:
+            if event.defender_id == battle.blue_soldier_id:
+                blue_health -= event.damage
+                if blue_health <= 0:
+                    winner_id = battle.red_soldier_id
+                    break
+            else:
+                red_health -= event.damage
+                if red_health <= 0:
+                    winner_id = battle.blue_soldier_id
+                    break
+
+    if winner_id is None:
+        if blue_health > red_health:
+            winner_id = battle.blue_soldier_id
+        elif red_health > blue_health:
+            winner_id = battle.red_soldier_id
+
+    battle.blue_soldier_health = blue_health
+    battle.red_soldier_health = red_health
+    battle.winner_id = winner_id
+    battle.is_simulated = True
+    battle.save(update_fields=["blue_soldier_health", "red_soldier_health", "winner_id", "is_simulated"])
+
+    return winner_id
+
 

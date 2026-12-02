@@ -8,4 +8,6 @@ urlpatterns = [
     path('unit/<int:unit_id>/heal', views.heal_unit, name='heal_unit'),
     path('fight/simulate', views.simulate_fight_view, name='simulate_fight'),
     path('fight/result/<int:fight_id>', views.fight_result_view, name='fight_result'),
+    path("simulate", views.simulate_view, name='simulate'),
+    path("simulate/", views.simulate_view, name='simulate'),
 ]
